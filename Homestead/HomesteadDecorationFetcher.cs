@@ -8,11 +8,13 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Net.Http;
+using Blish_HUD;
 
 namespace DecorBlishhudModule
 {
     public class HomesteadDecorationFetcher
     {
+        private static readonly Logger Logger = Logger.GetLogger<DecorModule>();
         private static readonly Dictionary<string, string> IngredientIconCache = new();
 
         public static async Task<Dictionary<string, List<Decoration>>> FetchDecorationsAsync()
@@ -45,14 +47,53 @@ namespace DecorBlishhudModule
         private static async Task<List<Decoration>> FetchDecorationsForCategoryAsync(string url)
         {
             var decorations = new List<Decoration>();
+            string json = null;
+            int retries = 3;
+            int delay = 1000;
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Accept.ParseAdd("application/json");
+            for (int i = 0; i < retries; i++)
+            {
+                try
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                    request.Headers.Accept.ParseAdd("application/json");
 
-            using var response = await DecorModule.DecorModuleInstance.Client.SendAsync(request);
-            response.EnsureSuccessStatusCode();
+                    request.Headers.UserAgent.ParseAdd("DecorBlishhudModule/1.0 (contact: discord -> terter)");
 
-            var json = await response.Content.ReadAsStringAsync();
+                    using var response = await DecorModule.DecorModuleInstance.Client.SendAsync(request);
+
+                    if (response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable ||
+                        (int)response.StatusCode == 429)
+                    {
+                        if (i < retries - 1)
+                        {
+                            await Task.Delay(delay);
+                            delay *= 2;
+                            continue;
+                        }
+                    }
+
+                    response.EnsureSuccessStatusCode();
+                    json = await response.Content.ReadAsStringAsync();
+                    break;
+                }
+                catch (HttpRequestException ex) when (i < retries - 1)
+                {
+                    await Task.Delay(delay);
+                    delay *= 2;
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error($"Critical error fetching category: {ex.Message}");
+                    return decorations;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                Logger.Error($"Failed to fetch data from wiki after {retries} retries for URL: {url}");
+                return decorations;
+            }
             var parsedJson = JObject.Parse(json);
 
             string htmlContent = parsedJson["parse"]?["text"]?["*"]?.ToString();

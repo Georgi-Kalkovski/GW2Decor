@@ -154,6 +154,7 @@ namespace DecorBlishhudModule.Refinement
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.Accept.ParseAdd("application/json");
+            request.Headers.UserAgent.ParseAdd("DecorBlishhudModule/1.0 (contact: discord -> terter)");
 
             using var response = await DecorModule.DecorModuleInstance.Client.SendAsync(request);
             response.EnsureSuccessStatusCode();
